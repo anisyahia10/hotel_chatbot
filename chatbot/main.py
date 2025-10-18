@@ -1,25 +1,33 @@
 from nlp import extraire_criteres
 from db import chercher_hotels
 
-def run_chatbot():
+def afficher_hotels(hotels):
+    if hotels:
+        print("Hôtels trouvés :")
+        for h in hotels:
+            print(f"Hôtel: {h[0]}, Ville: {h[1]}, Type: {h[2]}, Prix: {h[3]}€")
+    else:
+        print("Aucun hôtel trouvé.")
+
+def main():
     print("Bienvenue dans le chatbot de réservation hôtelière !")
     print("Tape 'quitter' pour fermer le programme.\n")
 
     while True:
         texte = input("Vous : ")
-        if "quitter" in texte.lower():
-            print("Au revoir !")
+        if texte.lower() in ["quitter", "exit"]:
             break
 
-        ville, prix_max = extraire_criteres(texte)
-        resultats = chercher_hotels(ville, prix_max)
+        criteres = extraire_criteres(texte)
+        hotels = chercher_hotels(
+            ville=criteres["ville"],
+            type_chambre=criteres["type_chambre"],
+            prix_min=criteres["prix_min"],
+            prix_max=criteres["prix_max"],
+            nb_chambres=criteres["nb_chambres"]
+        )
 
-        if not resultats:
-            print("Aucun hôtel trouvé.")
-        else:
-            print("Hôtels trouvés :")
-            for h in resultats:
-                print(f"Hôtel: {h[1]}, Ville: {h[2]}, Type: {h[3]}, Prix: {h[4]}€")
+        afficher_hotels(hotels)
 
 if __name__ == "__main__":
-    run_chatbot()
+    main()
