@@ -1,45 +1,114 @@
 import sqlite3
 from datetime import datetime
 
-DB_PATH = 'data/hotel.db'
+DB_PATH = "data/hotel.db"
 
 def get_connection():
     return sqlite3.connect(DB_PATH)
 
-def chercher_hotels(ville=None, prix_min=None, prix_max=None, type_chambre=None, nb_chambres=None):
-    """
-    Recherche les hôtels correspondant aux critères.
-    """
+def _iso(dt):
+    return dt.isoformat() if isinstance(dt, datetime) else dt
+
+def chercher_hotels(ville=None, hotel_name=None, type_chambre=None,
+                    prix_min=None, prix_max=None,
+                    date_a=None, date_depart=None, nb_chambres=None):
     conn = get_connection()
     c = conn.cursor()
 
-    query = """
-        SELECT h.NOMHO, h.VILLEHO, t.NOMTY, t.PRIXTY
-        FROM HOTELS h
-        JOIN CHAMBRES ch ON ch.NUMHO = h.NUMHO
-        JOIN TYPESCHAMBRE t ON t.NUMTY = ch.NUMTY
-        WHERE 1=1
+    base_q = """
+    SELECT h.NUMHO, h.NOMHO, h.VILLEHO, t.NUMTY, t.NOMTY, t.PRIXTY, ch.NUMCH
+    FROM HOTELS h
+    JOIN CHAMBRES ch ON ch.NUMHO = h.NUMHO
+    JOIN TYPESCHAMBRE t ON ch.NUMTY = t.NUMTY
+    WHERE 1=1
     """
     params = []
-
     if ville:
-        query += " AND h.VILLEHO LIKE ?"
-        params.append(ville)
+        base_q += " AND h.VILLEHO LIKE ?"
+        params.append(f"%{ville}%")
+    if hotel_name:
+        base_q += " AND h.NOMHO LIKE ?"
+        params.append(f"%{hotel_name}%")
     if type_chambre:
-        query += " AND t.NOMTY LIKE ?"
-        params.append(type_chambre)
-    if prix_min:
-        query += " AND t.PRIXTY >= ?"
+        base_q += " AND t.NOMTY LIKE ?"
+        params.append(f"%{type_chambre}%")
+    if prix_min is not None:
+        base_q += " AND t.PRIXTY >= ?"
         params.append(prix_min)
-    if prix_max:
-        query += " AND t.PRIXTY <= ?"
+    if prix_max is not None:
+        base_q += " AND t.PRIXTY <= ?"
         params.append(prix_max)
-    if nb_chambres:
-        # Si tu veux filtrer selon le nombre de chambres disponibles
-        query += " GROUP BY h.NOMHO, t.NOMTY HAVING COUNT(ch.NUMCH) >= ?"
-        params.append(nb_chambres)
 
-    c.execute(query, params)
-    result = c.fetchall()
+    # Disponibilité sur les dates
+    if date_a and date_depart:
+        base_q += """
+        AND ch.NUMCH NOT IN (
+            SELECT NUMCH FROM OCCUPATIONS
+            WHERE NOT (DATED <= ? OR DATEA >= ?)
+        )
+        """
+        params.extend([_iso(date_a), _iso(date_depart)])
+
+    c.execute(base_q, params)
+    rows = c.fetchall()
+
+    # Comptage chambres libres par hotel/type
+    agg = {}
+    for numho, nomho, villeh, numty, nomty, prix, numch in rows:
+        key = (numho, nomho, villeh, numty, nomty, prix)
+        agg.setdefault(key, []).append(numch)
+
+    result = []
+    for key, ch_list in agg.items():
+        numho, nomho, villeh, numty, nomty, prix = key
+        libres = len(ch_list)
+        if nb_chambres and libres < nb_chambres:
+            continue
+        result.append((nomho, villeh, nomty, prix, libres))
+
     conn.close()
     return result
+
+def chambres_disponibles_par_hotel(hotel_name):
+    conn = get_connection()
+    c = conn.cursor()
+    q = """
+    SELECT h.NOMHO, h.VILLEHO, t.NOMTY, COUNT(ch.NUMCH) AS libres
+    FROM HOTELS h
+    JOIN CHAMBRES ch ON ch.NUMHO = h.NUMHO
+    JOIN TYPESCHAMBRE t ON ch.NUMTY = t.NUMTY
+    WHERE ch.NUMCH NOT IN (SELECT NUMCH FROM OCCUPATIONS)
+      AND h.NOMHO LIKE ?
+    GROUP BY h.NOMHO, t.NOMTY
+    HAVING libres > 0
+    """
+    c.execute(q, (f"%{hotel_name}%",))
+    res = c.fetchall()
+    conn.close()
+    return res
+
+def top_hotels(limit=3):
+    conn = get_connection()
+    c = conn.cursor()
+    q = """
+    SELECT h.NOMHO, COUNT(r.NUMCL) AS nb_resa
+    FROM HOTELS h
+    LEFT JOIN RESERVATIONS r ON r.NUMHO = h.NUMHO
+    GROUP BY h.NUMHO
+    ORDER BY nb_resa DESC
+    LIMIT ?
+    """
+    c.execute(q, (limit,))
+    r = c.fetchall()
+    conn.close()
+    return r
+
+def extreme_prix(plus_cher=True):
+    conn = get_connection()
+    c = conn.cursor()
+    order = "DESC" if plus_cher else "ASC"
+    q = f"SELECT NOMTY, PRIXTY FROM TYPESCHAMBRE ORDER BY PRIXTY {order} LIMIT 1"
+    c.execute(q)
+    row = c.fetchone()
+    conn.close()
+    return row
