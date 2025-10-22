@@ -1,11 +1,8 @@
 import re
 from datetime import datetime
-import sqlite3
+from db import fetch_dynamic_data
 
 DB_PATH = "data/hotel.db"
-
-def get_connection():
-    return sqlite3.connect(DB_PATH)
 
 def parse_date_token(token):
     for fmt in ("%d/%m/%Y", "%d-%m-%Y"):
@@ -14,23 +11,6 @@ def parse_date_token(token):
         except:
             pass
     return None
-
-def fetch_dynamic_data():
-    """Récupère dynamiquement les villes, hôtels et types de chambres depuis la DB"""
-    conn = get_connection()
-    c = conn.cursor()
-    
-    c.execute("SELECT DISTINCT VILLEHO FROM HOTELS")
-    villes = [row[0].lower() for row in c.fetchall()]
-    
-    c.execute("SELECT DISTINCT NOMTY FROM TYPESCHAMBRE")
-    types_chambres = [row[0].lower() for row in c.fetchall()]
-    
-    c.execute("SELECT NOMHO FROM HOTELS")
-    hotels_noms = [row[0].lower() for row in c.fetchall()]
-    
-    conn.close()
-    return villes, types_chambres, hotels_noms
 
 def extraire_criteres(texte):
     criteres = {
@@ -75,15 +55,15 @@ def extraire_criteres(texte):
         criteres["nb_chambres"] = int(m.group(1))
 
     # --- Prix ---
-    m_between = re.search(r"entre\s+(\d+)\s*€\s+et\s+(\d+)\s*€", t)
+    m_between = re.search(r"entre\s+(\d+)\s*(?:€|euros)?\s+et\s+(\d+)\s*(?:€|euros)?", t)
     if m_between:
         criteres["prix_min"] = float(m_between.group(1))
         criteres["prix_max"] = float(m_between.group(2))
     else:
-        m_max = re.search(r"(moins de|inférieur à|<)\s*(\d+)\s*€", t)
+        m_max = re.search(r"(moins de|inférieur à|<)\s*(\d+)\s*(?:€|euros)?", t)
         if m_max:
             criteres["prix_max"] = float(m_max.group(2))
-        m_min = re.search(r"(plus de|supérieur à|au moins|>)\s*(\d+)\s*€", t)
+        m_min = re.search(r"(plus de|supérieur à|>|\bau moins\b)\s*(\d+)\s*(?:€|euros)?", t)
         if m_min:
             criteres["prix_min"] = float(m_min.group(2))
 
@@ -102,7 +82,7 @@ def extraire_criteres(texte):
         criteres["question_speciale"] = "top_hotels"
     if re.search(r"\b(disponib|libre|disponibilit)\b", t):
         criteres["question_speciale"] = "disponibilite"
-    if re.search(r"\b(cher|chères|plus cher|le plus cher|moins cher|le moins cher)\b", t):
+    if re.search(r"\b(cher|chères|plus cher|le plus cher|moins cher|le moins cher|moins de)\b", t):
         criteres["question_speciale"] = "prix_extreme"
 
     return criteres

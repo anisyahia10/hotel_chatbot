@@ -70,22 +70,7 @@ def chercher_hotels(ville=None, hotel_name=None, type_chambre=None,
     return result
 
 def chambres_disponibles_par_hotel(hotel_name):
-    conn = get_connection()
-    c = conn.cursor()
-    q = """
-    SELECT h.NOMHO, h.VILLEHO, t.NOMTY, COUNT(ch.NUMCH) AS libres
-    FROM HOTELS h
-    JOIN CHAMBRES ch ON ch.NUMHO = h.NUMHO
-    JOIN TYPESCHAMBRE t ON ch.NUMTY = t.NUMTY
-    WHERE ch.NUMCH NOT IN (SELECT NUMCH FROM OCCUPATIONS)
-      AND h.NOMHO LIKE ?
-    GROUP BY h.NOMHO, t.NOMTY
-    HAVING libres > 0
-    """
-    c.execute(q, (f"%{hotel_name}%",))
-    res = c.fetchall()
-    conn.close()
-    return res
+    return chercher_hotels(hotel_name=hotel_name)
 
 def top_hotels(limit=3):
     conn = get_connection()
@@ -112,3 +97,20 @@ def extreme_prix(plus_cher=True):
     row = c.fetchone()
     conn.close()
     return row
+
+def fetch_dynamic_data():
+    """Récupère dynamiquement les villes, hôtels et types de chambres depuis la DB"""
+    conn = get_connection()
+    c = conn.cursor()
+    
+    c.execute("SELECT DISTINCT VILLEHO FROM HOTELS")
+    villes = [row[0].lower() for row in c.fetchall()]
+    
+    c.execute("SELECT DISTINCT NOMTY FROM TYPESCHAMBRE")
+    types_chambres = [row[0].lower() for row in c.fetchall()]
+    
+    c.execute("SELECT NOMHO FROM HOTELS")
+    hotels_noms = [row[0].lower() for row in c.fetchall()]
+    
+    conn.close()
+    return villes, types_chambres, hotels_noms
